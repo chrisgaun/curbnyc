@@ -118,3 +118,11 @@ a { color: var(--link); }
 [data-line-patterns="true"] .legend [data-state="commercialOff"] .legend-stroke {
   background: repeating-linear-gradient(to right,currentColor 0 9px,transparent 9px 13px);
 }
+
+.map-coverage { min-width: 0; }
+.map-summary #restricted-toggle {
+  min-height: 44px;
+  max-width: 100%;
+  margin-block-start: 4px;
+  font-size: 13px;
+}
