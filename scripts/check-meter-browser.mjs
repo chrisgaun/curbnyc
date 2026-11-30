@@ -28,24 +28,24 @@ try{
  for(const scenario of [
   {name:'Bryant Park packed snapshot',center:[-73.9832,40.7536],source:'packed'},
   {name:'Williamsburg JSON snapshot',center:[-73.957,40.7148],source:'json'},
-  {name:'Williamsburg city fallback, basemap unavailable',center:[-73.957,40.7148],source:'city',failBasemap:true}
+  {name:'Williamsburg city fallback, basemap unavailable',center:[-73.957,40.7148],source:'city',failBasemap:true},
+  {name:'Bryant Park without WebGL 2',center:[-73.9832,40.7536],source:'packed',noWebGL:true}
  ]){
   const page=await browser.newPage({viewport:{width:360,height:740},serviceWorkers:'block'});
   const errors=[],offsets=[],snapshots=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.clock.setFixedTime(new Date('2026-11-30T15:43:00Z'));
-  await page.addInitScript(([longitude,latitude])=>{
+  await page.addInitScript(({center:[longitude,latitude],noWebGL})=>{
    Object.defineProperty(navigator.geolocation,'getCurrentPosition',{
     value:success=>success({coords:{longitude,latitude}})
    });
-   Object.defineProperty(window,'maplibregl',{configurable:true,set(lib){
-    const Map=lib.Map;
-    lib.Map=class extends Map{
-     constructor(...args){super(...args);window.testMap=this;}
+   if(noWebGL){
+    const getContext=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(type,...options){
+     return type==='webgl2'?null:getContext.call(this,type,...options);
     };
-    Object.defineProperty(window,'maplibregl',{value:lib,writable:true});
-   }});
-  },scenario.center);
+   }
+  },scenario);
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin===origin){
@@ -58,8 +58,25 @@ try{
     }
     return route.continue();
    }
-   if(url.hostname==='unpkg.com'&&/\/maplibre-gl\.(js|css)$/.test(url.pathname)){
-    return route.fulfill({path:new URL('.browser-test'+url.pathname.slice(url.pathname.lastIndexOf('/')),root).pathname});
+   if(url.hostname==='unpkg.com'){
+    const asset=url.pathname.split('/').at(-1);
+    const headers={'access-control-allow-origin':'*'};
+    if(asset==='maplibre-gl.mjs'&&!url.search){
+     url.searchParams.set('test','implementation');
+     return route.fulfill({contentType:'text/javascript',headers,body:
+      `export * from '${url.href}';
+       import {Map as Renderer} from '${url.href}';
+       export class Map extends Renderer{
+        constructor(...args){super(...args);window.testMap=this;}
+       }`
+     });
+    }
+    if(['maplibre-gl.mjs','maplibre-gl-worker.mjs','maplibre-gl.css'].includes(asset)){
+     return route.fulfill({
+      path:new URL('.browser-test/'+asset,root).pathname,headers,
+      contentType:asset.endsWith('.css')?'text/css':'text/javascript'
+     });
+    }
    }
    if(url.hostname==='data.cityofnewyork.us'){
     const headers={'access-control-allow-origin':'*'};
@@ -75,6 +92,17 @@ try{
   });
   try{
    await page.goto(origin);
+   if(scenario.noWebGL){
+    await page.getByText('This device could not start WebGL 2.',{exact:false}).first().waitFor();
+    await page.getByRole('button',{name:'Nearby meters',exact:true}).click();
+    const result=page.locator('#results article').first();
+    await result.getByText('Full meter schedule').click();
+    assert.match(await result.locator('.meter-schedule').innerText(),/Between .* and /);
+    assert.equal(await result.getByRole('button',{name:/Show on map/}).isDisabled(),true);
+    assert.deepEqual(errors,[]);
+    console.log('Passed '+scenario.name);
+    continue;
+   }
    await page.waitForFunction(()=>{
     const map=window.testMap,canvas=map?.getCanvas();
     if(!map?.getLayer('meters'))return false;
