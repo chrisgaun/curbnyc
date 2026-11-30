@@ -15,3 +15,19 @@ To check the same assets in a local preview, start `python3 -m http.server 8000`
 The byte check confirms first-party delivery. Separately load the public map in a browser and confirm visible meter lines, a tap opening the associated schedule, and a valid snapshot timestamp under **Data and nearby meters**. Exercise location allowed and denied, map search, and offline recovery on a phone before calling device coverage complete. The meter data refresh is versioned separately and may update without a Pages rebuild.
 
 If a source change needs rollback, revert its merge on main, wait for the resulting Pages deployment, and run the checker at the revert SHA. Confirm the public map renders curbs and the data source remains current. Preserve release tags.
+
+## Meter browser regression check
+
+Run `npm ci`, `npx playwright install chromium`,
+`sh scripts/prepare-meter-browser.sh` and `npm run test:browser`.
+Set `CHROMIUM_EXECUTABLE` to use an installed Chrome. CI installs Chromium and
+its Linux system dependencies.
+
+The setup downloads the pinned MapLibre assets referenced by the app. The
+test runs on loopback with service workers disabled and external requests
+intercepted. It uses the checked-in NYC DOT snapshot with fixed New York
+arrival time and phone-width Bryant Park and Williamsburg views. It checks
+hit-testable curb lines and schedule details through the packed snapshot,
+JSON snapshot fallback, and paginated NYC Open Data fallback. The city
+fallback case also fails the map background requests. The city responses
+are fixtures.
