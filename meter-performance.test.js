@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {indexMeters,nearby} from './meter-spatial.js';
+import {indexMeters,intersectsViewport,nearby} from './meter-spatial.js';
 import {createBasemapLoader} from './viewport-basemap.js';
 import {evaluate} from './meter-schedule-v11.js';
 
@@ -13,7 +13,7 @@ test('indexed line selection matches the full scan along the NYC fixture route',
   for(const radius of [250,500,800,1200]){
    const expected=features.filter(feature=>nearby(feature,center,radius));
    assert.ok(expected.length);
-   assert.deepEqual(indexed(center,radius),expected);
+   assert.deepEqual(indexed.around(center,radius),expected);
   }
  }
 });
@@ -66,4 +66,18 @@ test('background geometry reuses covered extents and cancels obsolete requests',
  await reported;
  assert.equal(requests.length,6);
  assert.equal(applied.length,3);
+});
+
+test('viewport selection includes crossing lines with endpoints offscreen',()=>{
+ const line=coordinates=>({geometry:{type:'LineString',coordinates}});
+ const crossing=line([[-1,5],[11,5]]);
+ const outside=line([[-2,11],[12,11]]);
+ const cornerNearMiss=line([[-1,1],[1,-2]]);
+ const onEdge=line([[0,-1],[0,11]]);
+ const project=([x,y])=>({x,y});
+ for(const f of [crossing,onEdge])assert.equal(intersectsViewport(f,project,10,10),true);
+ for(const f of [outside,cornerNearMiss])assert.equal(intersectsViewport(f,project,10,10),false);
+ const index=indexMeters([crossing,outside,cornerNearMiss,onEdge]);
+ assert.deepEqual(index.inBounds({west:0,south:0,east:10,north:10})
+  .filter(f=>intersectsViewport(f,project,10,10)),[crossing,onEdge]);
 });
