@@ -29,15 +29,21 @@ try{
   {name:'Bryant Park packed snapshot',center:[-73.9832,40.7536],source:'packed'},
   {name:'Williamsburg JSON snapshot',center:[-73.957,40.7148],source:'json'},
   {name:'Williamsburg city fallback, basemap unavailable',center:[-73.957,40.7148],source:'city',failBasemap:true},
-  {name:'Bryant Park without WebGL 2',center:[-73.9832,40.7536],source:'packed',noWebGL:true}
+  {name:'Bryant Park without WebGL 2',center:[-73.9832,40.7536],source:'packed',noWebGL:true},
+  {name:'Outside NYC meter coverage',center:[-74.275,40.7357],source:'packed',emptyState:'Outside NYC meter coverage'},
+  {name:'Inside NYC with no nearby meters',center:[-74.116,40.5892],source:'packed',emptyState:'No meter records within 500 m'},
+  {name:'Meter load failure followed by GPS denial',center:[-73.9832,40.7536],source:'unavailable',emptyState:'Meter load failed'}
  ]){
   const page=await browser.newPage({viewport:{width:360,height:740},serviceWorkers:'block'});
   const errors=[],offsets=[],snapshots=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.clock.setFixedTime(new Date('2026-11-30T15:43:00Z'));
-  await page.addInitScript(({center:[longitude,latitude],noWebGL})=>{
+  await page.addInitScript(({center:[longitude,latitude],noWebGL,emptyState})=>{
    Object.defineProperty(navigator.geolocation,'getCurrentPosition',{
-    value:success=>success({coords:{longitude,latitude}})
+    value:(success,error)=>{
+     if(emptyState==='Meter load failed')window.denyLocation=()=>error({code:1});
+     else success({coords:{longitude,latitude}});
+    }
    });
    if(noWebGL){
     const getContext=HTMLCanvasElement.prototype.getContext;
@@ -52,7 +58,7 @@ try{
     if(url.pathname.startsWith('/data/meters')){
      const packed=url.pathname.endsWith('.gz');
      snapshots.push(packed?'packed':'json');
-     if((packed&&scenario.source!=='packed')||scenario.source==='city'){
+     if((packed&&scenario.source!=='packed')||['city','unavailable'].includes(scenario.source)){
       return route.fulfill({status:503});
      }
     }
@@ -81,6 +87,7 @@ try{
    if(url.hostname==='data.cityofnewyork.us'){
     const headers={'access-control-allow-origin':'*'};
     if(url.pathname==='/resource/e7yp-wx55.json'){
+     if(scenario.source==='unavailable')return route.fulfill({status:503,headers});
      const offset=Number(url.searchParams.get('$offset'));
      offsets.push(offset);
      return route.fulfill({json:fixture.features.slice(offset,offset+5000),headers});
@@ -92,6 +99,25 @@ try{
   });
   try{
    await page.goto(origin);
+   if(scenario.emptyState){
+    const status=page.locator('#status');
+    await page.waitForFunction(expected=>document.querySelector('#status').textContent.includes(expected),scenario.emptyState);
+    if(scenario.emptyState==='Meter load failed'){
+     await page.evaluate(()=>window.denyLocation());
+     assert.match(await status.textContent(),/Meter load failed/);
+    }
+    await page.getByRole('button',{name:'Nearby meters',exact:true}).click();
+    if(scenario.emptyState==='Meter load failed'){
+     await page.getByText('Meter data is unavailable.',{exact:false}).waitFor();
+    }else{
+     await page.getByRole('button',{name:'Browse Bryant Park',exact:true}).click();
+     await page.locator('#results article').first().waitFor();
+     assert.match(await status.textContent(),/Bryant Park.*paid/);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Passed '+scenario.name);
+    continue;
+   }
    if(scenario.noWebGL){
     await page.getByText('This device could not start WebGL 2.',{exact:false}).first().waitFor();
     await page.getByRole('button',{name:'Nearby meters',exact:true}).click();

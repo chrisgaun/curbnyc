@@ -20,3 +20,13 @@ node scripts/check-meter-coverage.mjs data/meters.json LIVE_METERS.json -73.9975
 ```
 
 For companion signs, query current Manhattan records in `nfid-uabd` on West 13 and West 15 Streets, normalize repeated spaces in street names, and check both cross streets. The sign dataset calls Avenue of the Americas `6 AVENUE` in these samples. Look up the posted signs for any physical curb validation.
+
+## Empty nearby lists
+
+The app shows an outside-coverage message only when the center plus the
+selected nearby radius cannot intersect the conservative NYC envelope. The
+envelope is the outward-rounded WGS 84 extent of the five borough shapes
+published by [NYC Department of City Planning](https://services7.arcgis.com/HDgMIJDCbHtnomY9/ArcGIS/rest/services/NYC_Borough_Boundaries/FeatureServer/0).
+Empty searches within or close to that envelope report no nearby meter
+records. This includes some places outside the exact city boundary. Inventory
+load errors have their own message and recovery path.
