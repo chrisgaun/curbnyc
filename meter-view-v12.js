@@ -3,7 +3,7 @@ import {readMapPreferences,saveMapPreferences} from './map-preferences.js';
 import {applyMapTheme,applyMeterPatterns,applyPageTheme,mapPaint,meterLineWidth,meterPatternLayers,resolveTheme} from './map-theme.js';
 import {plannedAspDays} from './asp-calendar.js';
 import {compileMeter} from './meter-schedule-v11.js';
-import {indexMeters} from './meter-spatial.js';
+import {indexMeters,intersectsViewport} from './meter-spatial.js';
 import {createBasemapLoader} from './viewport-basemap.js';
 import {readPackedMeters} from './meter-packed.js';
 // Time-aware meter inventory; official curb geometry, no sign matching.
@@ -125,24 +125,64 @@ function assess(feature,hours){
  if(!assessmentCache.has(feature))assessmentCache.set(feature,compileCache.get(feature)(arrival.value,hours));
  return assessmentCache.get(feature);
 }
-function render(){syncClock();if(!inventory)return;const radius=Number(radiusControl.value),hours=Number(stay.value);const key=arrival.value+'|'+hours;
- if(key!==assessmentKey){assessmentCache=new WeakMap();assessmentKey=key;}
- const local=inventory(center,radius);localCount=local.length;const counts={paid:0,inactive:0,commercialOff:0,restricted:0,unknown:0};
- const assessed=local.map(f=>{const e=assess(f,hours);counts[e.state]++;let nextText='';if(e.next){const t=timeLabel(e.next.at)+(e.next.at.slice(0,10)!==arrival.value.slice(0,10)?' next day':'');if(e.current==='paid'&&e.next.state==='inactive')nextText='Meter payment ends '+t;else if(e.next.state==='restricted')nextText='Commercial restriction starts '+t;else if(e.next.state==='paid')nextText='Meter payment starts '+t;else if(e.next.state==='unknown')nextText='Meter schedule needs review from '+t;else if(e.current==='restricted')nextText='Commercial schedule ends '+t;}
+function presentMeter(f,hours){
+ const e=assess(f,hours);
+ let nextText='';if(e.next){const t=timeLabel(e.next.at)+(e.next.at.slice(0,10)!==arrival.value.slice(0,10)?' next day':'');if(e.current==='paid'&&e.next.state==='inactive')nextText='Meter payment ends '+t;else if(e.next.state==='restricted')nextText='Commercial restriction starts '+t;else if(e.next.state==='paid')nextText='Meter payment starts '+t;else if(e.next.state==='unknown')nextText='Meter schedule needs review from '+t;else if(e.current==='restricted')nextText='Commercial schedule ends '+t;}
  let plannedText='';if(hours&&['paid','inactive'].includes(e.state)){if(e.cost!=null)plannedText='Estimated meter cost: $'+e.cost.toFixed(2)+' / '+stay.options[stay.selectedIndex].text;else if(e.paidMinutes!=null&&e.paidMinutes<hours*60)plannedText=e.paidMinutes+' min in scheduled paid hours. Check the meter for the charge.';else plannedText='Check the meter for the charge for this stay.';}
- return {...f,properties:{...f.properties,state:e.state,reason:e.reason,firstRate:e.firstRate??'',rateMinutes:e.rateMinutes,maxHours:e.maxHours??'',nextText,plannedText}};});
- const hidden=hide.checked?counts.restricted:0;
- visible=hidden?assessed.filter(f=>f.properties.state!=='restricted'):assessed;
- restrictedToggle.hidden=counts.restricted===0;
- restrictedToggle.textContent=hidden?'Show '+hidden+' hidden '+(hidden===1?'curb':'curbs'):'Hide avoid curbs';
- status.textContent=locationNote+' · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted&&!hidden?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
- visibleById=new Map(visible.map(f=>[featureIds.get(f.geometry),f]));
- if(ready)map.getSource('meters').setData({type:'FeatureCollection',features:visible.map(f=>({
-  type:'Feature',geometry:f.geometry,properties:{id:featureIds.get(f.geometry),state:f.properties.state}
- }))});
- if(nearbyPanel.open)renderList();
- refreshCurbPopup(assessed);
+ return {...f,properties:{...f.properties,state:e.state,reason:e.reason,firstRate:e.firstRate??'',rateMinutes:e.rateMinutes,maxHours:e.maxHours??'',nextText,plannedText}};
 }
+
+let viewportRows,lastMapData;
+function currentViewport(){
+ if(viewportRows)return viewportRows;
+ const b=map.getBounds(),container=map.getContainer();
+ viewportRows=inventory.inBounds({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth()})
+  .filter(f=>intersectsViewport(f,coord=>map.project(coord),container.clientWidth,container.clientHeight));
+ return viewportRows;
+}
+
+function renderViewport(rows,hours,key){
+ if(lastMapData?.rows===rows&&lastMapData.key===key&&lastMapData.hide===hide.checked)return lastMapData.restricted;
+ const mapFeatures=[];
+ let restricted=0;
+ mapById=new Map();
+ for(const feature of rows){
+  const {state}=assess(feature,hours);
+  if(state==='restricted'){
+   restricted++;
+   if(hide.checked)continue;
+  }
+  const id=featureIds.get(feature.geometry);
+  mapById.set(id,feature);
+  mapFeatures.push({type:'Feature',geometry:feature.geometry,properties:{id,state}});
+ }
+ map.getSource('meters').setData({type:'FeatureCollection',features:mapFeatures});
+ lastMapData={rows,key,hide:hide.checked,restricted};
+ return restricted;
+}
+
+function render(){
+ syncClock();
+ if(!inventory)return;
+ const radius=Number(radiusControl.value),hours=Number(stay.value),key=arrival.value+'|'+hours;
+ if(key!==assessmentKey){assessmentCache=new WeakMap();assessmentKey=key;}
+ const local=inventory.around(center,radius);
+ localCount=local.length;
+ const counts={paid:0,inactive:0,commercialOff:0,restricted:0,unknown:0};
+ const assessed=local.map(f=>{const feature=presentMeter(f,hours);counts[feature.properties.state]++;return feature;});
+ const viewport=ready?currentViewport():local;
+ const restricted=ready?renderViewport(viewport,hours,key):counts.restricted;
+ visible=hide.checked?assessed.filter(f=>f.properties.state!=='restricted'):assessed;
+ restrictedToggle.hidden=restricted===0&&counts.restricted===0;
+ restrictedToggle.textContent=hide.checked
+  ?restricted?'Show '+restricted+' hidden '+(restricted===1?'curb':'curbs')+' on map':'Show restricted nearby'
+  :'Hide avoid curbs';
+ status.textContent=locationNote+' · Nearby '+radius+' m · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted&&!hide.checked?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
+ visibleById=new Map(visible.map(f=>[featureIds.get(f.geometry),f]));
+ if(nearbyPanel.open)renderList();
+ refreshCurbPopup(assessed,viewport,hours);
+}
+
 let activePopup,nearbySelected;
 let popupCard;
 function returnToNearby(id){
@@ -168,10 +208,12 @@ function updatePopupCard(selection,properties){
  if(region)region.setAttribute('aria-label',heading(properties)+' · '+(labels[properties.state]||'Check signs'));
 }
 
-function refreshCurbPopup(assessed){
+function refreshCurbPopup(assessed,viewport,hours){
  if(!popupCard)return;
  const {id,body,region}=popupCard;
- const updated=assessed.find(feature=>featureIds.get(feature.geometry)===id);
+ const local=assessed.find(feature=>featureIds.get(feature.geometry)===id);
+ const onMap=!local&&viewport.find(feature=>featureIds.get(feature.geometry)===id);
+ const updated=local||(onMap&&presentMeter(onMap,hours));
  if(updated){
   updatePopupCard(popupCard,updated.properties);
   return;
@@ -292,7 +334,7 @@ function renderFocus(){
   {type:'Feature',geometry:{type:'Point',coordinates:gps},properties:{}}
  ]});
 }
-let featureIds=new WeakMap(),visibleById=new Map(),nextFeatureId=0;
+let featureIds=new WeakMap(),visibleById=new Map(),mapById=new Map(),nextFeatureId=0;
 arrival.onchange=()=>{live=false;render();};stay.onchange=render;$('now').onclick=()=>{live=true;render();};$('settings').onclick=()=>{$('settings-panel').showModal();};$('done').onclick=()=>{$('settings-panel').close();render();};
 setInterval(()=>{if(live&&arrival.value!==nyNow())render();},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&live)render();});
@@ -364,6 +406,7 @@ async function load(){
   compileCache=new WeakMap();
   assessmentCache=new WeakMap();
   inventory=indexMeters(features);
+  viewportRows=undefined;
   meterDataNote=source.note;
   meterDataStale=source.stale;
   meterLoadWarning='';
@@ -424,6 +467,6 @@ setupDestinationSearch({
 $('retry').onclick=load;$('loc').onclick=()=>locate(false);$('bryant').onclick=()=>{userMoved=true;++locRequest;move([...bryant],'Bryant Park');};
 try{const attribution='NYC Open Data',paint=mapPaint(theme);map=new maplibregl.Map({container:'map',center,zoom:16,minZoom:14,maxZoom:19,style:{version:8,glyphs:'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',sources:Object.fromEntries(['buildings','parks','streets','meters','focus'].map(n=>[n,{type:'geojson',data:empty(),attribution}])),layers:[
 {id:'background',type:'background',paint:paint.background},{id:'parks',type:'fill',source:'parks',paint:paint.parks},{id:'buildings',type:'fill',source:'buildings',paint:paint.buildings},{id:'road-outline',type:'line',source:'streets',paint:{...paint['road-outline'],'line-width':['interpolate',['linear'],['zoom'],14,5,16,15,19,65]}},{id:'roads',type:'line',source:'streets',paint:{...paint.roads,'line-width':['interpolate',['linear'],['zoom'],14,3,16,13,19,63]}},{id:'street-names',type:'symbol',source:'streets',layout:{'symbol-placement':'line','text-field':['coalesce',['get','st_label'],['get','street'],['get','full_stree'],''],'text-font':['Noto Sans Regular'],'text-size':11},paint:{...paint['street-names'],'text-halo-width':1}},{id:'meters',type:'line',source:'meters',layout:{'line-cap':'round','line-join':'round'},paint:{...paint.meters,'line-width':meterLineWidth,'line-opacity':patternControl.checked?0:1}},...meterPatternLayers(theme,patternControl.checked),{id:'focus',type:'circle',source:'focus',paint:{...paint.focus,'circle-radius':7,'circle-stroke-width':2}}]}});
-map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');map.once('load',()=>{ready=true;applyMapTheme(map,theme);syncPatterns();map.jumpTo({center});render();renderFocus();basemap();map.on('dragstart',()=>{userMoved=true;});map.on('moveend',()=>{const c=map.getCenter();const moved=Math.hypot(c.lng-center[0],c.lat-center[1])>0.00001;if(moved){center=[c.lng,c.lat];locationNote='Browsing map';render();}basemap();});map.on('click','meters',e=>{const id=e.features[0].properties.id,p=visibleById.get(id)?.properties;if(!p)return;activePopup?.remove();const node=document.createElement('div');attachCurbPopup(new maplibregl.Popup({maxWidth:'300px'}),node,node,id,p,e.lngLat);});});map.on('error',e=>{if(!ready)mapStatus.textContent='Map error: '+(e.error?.message||'Map could not initialize')+'; meter list works independently.';});setTimeout(()=>{if(!ready)mapStatus.textContent='Map not ready. Meter list loads independently.';},12000);
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');map.once('load',()=>{ready=true;applyMapTheme(map,theme);syncPatterns();map.jumpTo({center});render();renderFocus();basemap();map.on('dragstart',()=>{userMoved=true;});map.on('moveend',()=>{const c=map.getCenter();const moved=Math.hypot(c.lng-center[0],c.lat-center[1])>0.00001;if(moved){center=[c.lng,c.lat];locationNote='Browsing map';}viewportRows=undefined;render();basemap();});map.on('click','meters',e=>{const id=e.features[0].properties.id,record=mapById.get(id);if(!record)return;const p=presentMeter(record,Number(stay.value)).properties;activePopup?.remove();const node=document.createElement('div');attachCurbPopup(new maplibregl.Popup({maxWidth:'300px'}),node,node,id,p,e.lngLat);});});map.on('error',e=>{if(!ready)mapStatus.textContent='Map error: '+(e.error?.message||'Map could not initialize')+'; meter list works independently.';});setTimeout(()=>{if(!ready)mapStatus.textContent='Map not ready. Meter list loads independently.';},12000);
 }catch(e){mapStatus.textContent='Map unavailable: '+e.message+'; meter list works independently.';}
 load();locate(true);if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
