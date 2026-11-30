@@ -31,6 +31,7 @@ function normalize(input){const raw=Array.isArray(input)?input:input?.features;i
 const nyClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function nyNow(){return nyClock.format(new Date()).replace(' ','T');}
 const arrival=$('arrival'),stay=$('stay'),hide=$('hide-restricted'),radiusControl=$('radius');
+const restrictedToggle=$('restricted-toggle');
 const preferences=readMapPreferences();
 const themeControl=$('theme'),patternControl=$('line-patterns'),systemTheme=window.matchMedia('(prefers-color-scheme: dark)');
 themeControl.value=preferences.theme;
@@ -130,7 +131,11 @@ function render(){syncClock();if(!inventory)return;const radius=Number(radiusCon
  const assessed=local.map(f=>{const e=assess(f,hours);counts[e.state]++;let nextText='';if(e.next){const t=timeLabel(e.next.at)+(e.next.at.slice(0,10)!==arrival.value.slice(0,10)?' next day':'');if(e.current==='paid'&&e.next.state==='inactive')nextText='Meter payment ends '+t;else if(e.next.state==='restricted')nextText='Commercial restriction starts '+t;else if(e.next.state==='paid')nextText='Meter payment starts '+t;else if(e.next.state==='unknown')nextText='Meter schedule needs review from '+t;else if(e.current==='restricted')nextText='Commercial schedule ends '+t;}
  let plannedText='';if(hours&&['paid','inactive'].includes(e.state)){if(e.cost!=null)plannedText='Estimated meter cost: $'+e.cost.toFixed(2)+' / '+stay.options[stay.selectedIndex].text;else if(e.paidMinutes!=null&&e.paidMinutes<hours*60)plannedText=e.paidMinutes+' min in scheduled paid hours. Check the meter for the charge.';else plannedText='Check the meter for the charge for this stay.';}
  return {...f,properties:{...f.properties,state:e.state,reason:e.reason,firstRate:e.firstRate??'',rateMinutes:e.rateMinutes,maxHours:e.maxHours??'',nextText,plannedText}};});
- visible=assessed.filter(f=>!hide.checked||f.properties.state!=='restricted');status.textContent=locationNote+' · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
+ const hidden=hide.checked?counts.restricted:0;
+ visible=hidden?assessed.filter(f=>f.properties.state!=='restricted'):assessed;
+ restrictedToggle.hidden=counts.restricted===0;
+ restrictedToggle.textContent=hidden?'Show '+hidden+' hidden '+(hidden===1?'curb':'curbs'):'Hide avoid curbs';
+ status.textContent=locationNote+' · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted&&!hidden?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
  visibleById=new Map(visible.map(f=>[featureIds.get(f.geometry),f]));
  if(ready)map.getSource('meters').setData({type:'FeatureCollection',features:visible.map(f=>({
   type:'Feature',geometry:f.geometry,properties:{id:featureIds.get(f.geometry),state:f.properties.state}
@@ -396,6 +401,10 @@ function updateMapPreferences(){
 }
 radiusControl.onchange=updateMapPreferences;
 hide.onchange=updateMapPreferences;
+restrictedToggle.onclick=()=>{
+ hide.checked=!hide.checked;
+ updateMapPreferences();
+};
 themeControl.onchange=()=>{
  persistPreferences();
  syncTheme();
