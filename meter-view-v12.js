@@ -53,7 +53,7 @@ function syncTheme(){
 systemTheme.addEventListener('change',syncTheme);
 radiusControl.value=preferences.radius;
 hide.checked=preferences.hideRestricted;let live=true,gps=null,locationNote='Bryant Park preview',userMoved=false,locRequest=0;arrival.value=nyNow();
-const labels={paid:'Passenger parking · meter active',inactive:'No meter payment scheduled',restricted:'Avoid',unknown:'Check signs'};
+const labels={paid:'Passenger parking · meter active',inactive:'No meter payment scheduled',commercialOff:'Outside commercial meter hours',restricted:'Avoid',unknown:'Check signs'};
 function valid(v){return v&&String(v).trim().toUpperCase()!=='N/A';}
 function timeLabel(at){if(!at)return '';const d=new Date(at+'Z');const hh=d.getUTCHours(),mm=d.getUTCMinutes();return (hh%12||12)+(mm?':'+String(mm).padStart(2,'0'):'')+(hh<12?' AM':' PM');}
 function heading(p){return [p.on_street,p.side_of_st].filter(Boolean).join(' · ')||'Meter blockface';}
@@ -84,7 +84,12 @@ function card(p,node){const header=el('div','',node);header.className='curb-card
  }
  if(p.nextText)el('div',p.nextText,node);
  if(p.plannedText)el('div',p.plannedText,node);
- if(p.state==='restricted'||p.state==='unknown')el('div',p.reason||'',node);
+ if(['restricted','unknown','commercialOff'].includes(p.state))el('div',p.reason||'',node);
+ // Verified locator order and companion signs: docs/commercial-meter-hours.md.
+ if(p.pay_by_cel==='106798'&&p.on_street==='East 42 Street'&&p.side_of_st==='S'&&
+    p.from_stree==='Madison Avenue'&&p.to_street==='Park Avenue'){
+  el('small','NYC DOT records a 7 AM–7 PM no-standing sign and overnight truck-loading signs on this blockface. Check the signs and arrows at your spot.',node);
+ }
  if(p.maxHours)el('small',(p.maxHours<1?p.maxHours*60+' min':p.maxHours+'h')+' posted meter limit'+(p.pay_by_cel?' · Zone '+p.pay_by_cel:''),node);else if(p.pay_by_cel)el('small','ParkNYC zone '+p.pay_by_cel,node);
  const more=el('details','',node);more.className='meter-schedule';el('summary','Full meter schedule',more);details(p,more);el('small','Meter schedule only. Check all posted signs.',node).className='caveat';return header;}
 let lastAspWindow;
@@ -121,11 +126,11 @@ function assess(feature,hours){
 }
 function render(){syncClock();if(!inventory)return;const radius=Number(radiusControl.value),hours=Number(stay.value);const key=arrival.value+'|'+hours;
  if(key!==assessmentKey){assessmentCache=new WeakMap();assessmentKey=key;}
- const local=inventory(center,radius);localCount=local.length;const counts={paid:0,inactive:0,restricted:0,unknown:0};
+ const local=inventory(center,radius);localCount=local.length;const counts={paid:0,inactive:0,commercialOff:0,restricted:0,unknown:0};
  const assessed=local.map(f=>{const e=assess(f,hours);counts[e.state]++;let nextText='';if(e.next){const t=timeLabel(e.next.at)+(e.next.at.slice(0,10)!==arrival.value.slice(0,10)?' next day':'');if(e.current==='paid'&&e.next.state==='inactive')nextText='Meter payment ends '+t;else if(e.next.state==='restricted')nextText='Commercial restriction starts '+t;else if(e.next.state==='paid')nextText='Meter payment starts '+t;else if(e.next.state==='unknown')nextText='Meter schedule needs review from '+t;else if(e.current==='restricted')nextText='Commercial schedule ends '+t;}
  let plannedText='';if(hours&&['paid','inactive'].includes(e.state)){if(e.cost!=null)plannedText='Estimated meter cost: $'+e.cost.toFixed(2)+' / '+stay.options[stay.selectedIndex].text;else if(e.paidMinutes!=null&&e.paidMinutes<hours*60)plannedText=e.paidMinutes+' min in scheduled paid hours. Check the meter for the charge.';else plannedText='Check the meter for the charge for this stay.';}
  return {...f,properties:{...f.properties,state:e.state,reason:e.reason,firstRate:e.firstRate??'',rateMinutes:e.rateMinutes,maxHours:e.maxHours??'',nextText,plannedText}};});
- visible=assessed.filter(f=>!hide.checked||f.properties.state!=='restricted');status.textContent=locationNote+' · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
+ visible=assessed.filter(f=>!hide.checked||f.properties.state!=='restricted');status.textContent=locationNote+' · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
  visibleById=new Map(visible.map(f=>[featureIds.get(f.geometry),f]));
  if(ready)map.getSource('meters').setData({type:'FeatureCollection',features:visible.map(f=>({
   type:'Feature',geometry:f.geometry,properties:{id:featureIds.get(f.geometry),state:f.properties.state}
@@ -245,7 +250,7 @@ function renderList(){
    list.focus();
   };
  }
- const rank={paid:1,inactive:0,unknown:2,restricted:3};
+ const rank={paid:1,inactive:0,commercialOff:2,unknown:3,restricted:4};
  const cards=[...visible].sort((a,b)=>rank[a.properties.state]-rank[b.properties.state]).slice(0,40);
  const selected=visibleById.get(nearbySelected);
  if(selected&&!cards.includes(selected))cards[cards.length-1]=selected;

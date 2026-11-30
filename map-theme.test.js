@@ -29,7 +29,7 @@ test('status colors match the UI and stay legible in both palettes',()=>{
   assert.equal(root.dataset.theme,theme);
   const paint=mapPaint(theme),curbs=paint.meters['line-color'];
   assert.deepEqual(curbs,['match',['get','state'],
-   'paid',css.get('--curb-paid'),'inactive',css.get('--curb-inactive'),
+   'paid',css.get('--curb-paid'),'inactive',css.get('--curb-inactive'),'commercialOff',css.get('--curb-commercialOff'),
    'restricted',css.get('--curb-restricted'),css.get('--curb-unknown')]);
   for(const color of css.values()){
    assert.ok(contrast(color,theme==='dark'?'#1c2733':'#ffffff')>=4.5);
@@ -50,10 +50,10 @@ test('line patterns are distinct and follow the theme without modifying data',()
  const calls=[];
  const map={setPaintProperty(...args){calls.push(args);},setLayoutProperty(...args){calls.push(args);}};
  const dark=meterPatternLayers('dark',true),light=meterPatternLayers('light',false);
- assert.equal(new Set(dark.map(layer=>JSON.stringify(layer.paint['line-dasharray']))).size,4);
+ assert.equal(new Set(dark.map(layer=>JSON.stringify(layer.paint['line-dasharray']))).size,5);
  assert.ok(light.every(layer=>layer.layout.visibility==='none'));
  assert.notEqual(dark[0].paint['line-color'],light[0].paint['line-color']);
  applyMeterPatterns(map,'dark',true);
  assert.deepEqual(calls[0],['meters','line-opacity',0]);
- assert.equal(calls.length,9);
+ assert.equal(calls.length,11);
 });

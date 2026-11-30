@@ -1,11 +1,11 @@
 const palettes={
  light:{
-  status:{paid:'#1d56cf',inactive:'#187340',restricted:'#a92d36',unknown:'#535d68'},
+  status:{paid:'#1d56cf',inactive:'#187340',commercialOff:'#87510c',restricted:'#a92d36',unknown:'#535d68'},
   background:'#eeeee8',parks:'#c8dbc0',buildings:'#d6d7d2',buildingEdge:'#c7c9c3',
   roadEdge:'#d1d3cd',roads:'#ffffff',streetText:'#505a5d',focus:'#2265bf'
  },
  dark:{
-  status:{paid:'#83baff',inactive:'#76e0a5',restricted:'#ff9099',unknown:'#cad1db'},
+  status:{paid:'#83baff',inactive:'#76e0a5',commercialOff:'#f6c375',restricted:'#ff9099',unknown:'#cad1db'},
   background:'#171f29',parks:'#223a34',buildings:'#273442',buildingEdge:'#354554',
   roadEdge:'#232e39',roads:'#364352',streetText:'#e0e8f2',focus:'#80bcff'
  }
@@ -25,7 +25,7 @@ export function mapPaint(theme){
   roads:{'line-color':roads},
   'street-names':{'text-color':streetText,'text-halo-color':roads},
   meters:{'line-color':['match',['get','state'],
-   'paid',status.paid,'inactive',status.inactive,'restricted',status.restricted,status.unknown]},
+   'paid',status.paid,'inactive',status.inactive,'commercialOff',status.commercialOff,'restricted',status.restricted,status.unknown]},
   focus:{'circle-color':focus,'circle-stroke-color':roads}
  };
 }
@@ -44,6 +44,7 @@ export function applyPageTheme(root,theme){
 const patterns={
  paid:null,
  inactive:[3,1.75],
+ commercialOff:[5,2.4],
  restricted:[3,1.4,0.6,1.4],
  unknown:[0.6,2.2]
 };

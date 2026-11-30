@@ -44,6 +44,7 @@ On browsers with gzip streaming support, the active map first tries the lossless
 
 ## Project notes
 
+- [Commercial-only meter hours](docs/commercial-meter-hours.md)
 - [Non-metered sign pilot](docs/non-metered-sign-pilot.md)
 - [Street-cleaning calendar and curb exclusions](docs/asp-and-curb-exclusions.md)
 - [Search and local preferences](docs/mobile-search.md)
