@@ -126,3 +126,5 @@ a { color: var(--link); }
   margin-block-start: 4px;
   font-size: 13px;
 }
+
+.map-startup-notice{margin:0;padding:16px;color:inherit}

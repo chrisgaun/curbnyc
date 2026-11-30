@@ -31,3 +31,8 @@ hit-testable curb lines and schedule details through the packed snapshot,
 JSON snapshot fallback, and paginated NYC Open Data fallback. The city
 fallback case also fails the map background requests. The city responses
 are fixtures.
+
+The renderer uses MapLibre GL JS 6 and requires WebGL 2. The browser suite
+disables WebGL 2 in one scenario and checks that nearby schedules remain
+readable. Physical Android rendering and startup timing are tracked in
+[#48](https://github.com/chrisgaun/curbnyc/issues/48).
