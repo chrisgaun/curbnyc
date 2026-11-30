@@ -62,3 +62,5 @@ NODE_PATH=/tmp/curb-tile-tools/node_modules node scripts/prototype_basemap_tiles
 ```
 
 Supply `streets.geojson`, `buildings.geojson`, and `parks.geojson` from the datasets above, covering west −73.995, south 40.744, east −73.974, and north 40.764. Serve the output as `{z}/{x}/{y}.pbf` with NYC Open Data attribution. The PBF source layers are named `streets`, `buildings`, and `parks`. The street label field is `st_label`. The app continues to use the viewport loader while the pilot is evaluated.
+
+See the [MVP roadmap](docs/mvp-roadmap.md) for the issue-by-issue sprint plan and Google Play release gates.

@@ -10,6 +10,14 @@ import {readPackedMeters} from './meter-packed.js';
 const $=id=>document.getElementById(id),status=$('status'),mapStatus=$('map-status');
 const base='https://data.cityofnewyork.us';
 const empty=()=>({type:'FeatureCollection',features:[]});
+// DCP shoreline-clipped borough extent, rounded outwards. Add a conservative
+// margin for the search radius so a nearby boundary never implies no coverage.
+const nycExtent={west:-74.258,south:40.496,east:-73.699,north:40.916};
+function outsideMeterArea([lon,lat],radius){
+ const latMargin=radius/110000,lonMargin=radius/83000;
+ return lat<nycExtent.south-latMargin||lat>nycExtent.north+latMargin||
+  lon<nycExtent.west-lonMargin||lon>nycExtent.east+lonMargin;
+}
 const bryant=[-73.9832,40.7536];let center=[...bryant],inventory=null,map=null,ready=false,loadId=0,visible=[],localCount=0;
 function el(tag,str,parent){const n=document.createElement(tag);n.textContent=str;parent.append(n);return n;}
 async function request(url,signal,read){
@@ -177,7 +185,11 @@ function render(){
  restrictedToggle.textContent=hide.checked
   ?restricted?'Show '+restricted+' hidden '+(restricted===1?'curb':'curbs')+' on map':'Show restricted nearby'
   :'Hide avoid curbs';
- status.textContent=locationNote+' · Nearby '+radius+' m · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted&&!hide.checked?' · '+counts.restricted+' avoid':'')+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
+ const coverage=localCount===0?(outsideMeterArea(center,radius)
+  ?'Outside NYC meter coverage'
+  :'No meter records within '+radius+' m'):'';
+ const inventoryStatus=coverage||('Nearby '+radius+' m · '+counts.paid+' paid · '+counts.inactive+' no scheduled payment'+(counts.commercialOff?' · '+counts.commercialOff+' outside commercial hours':'')+(counts.unknown?' · '+counts.unknown+' review':'')+(counts.restricted&&!hide.checked?' · '+counts.restricted+' avoid':''));
+ status.textContent=locationNote+' · '+inventoryStatus+(meterLoadWarning?' · Refresh failed':meterDataStale?' · Older meter snapshot':'')+(navigator.onLine===false?' · Offline':'');
  visibleById=new Map(visible.map(f=>[featureIds.get(f.geometry),f]));
  if(nearbyPanel.open)renderList();
  refreshCurbPopup(assessed,viewport,hours);
@@ -282,8 +294,10 @@ function renderList(){
  ).map(article=>article.dataset.curbId));
  list.replaceChildren();
  if(!visible.length){
+  const radius=Number(radiusControl.value);
   const message=localCount?'All nearby meter records are hidden by your settings.':
-   'No meter records within '+$('radius').value+' m of this map location.';
+   outsideMeterArea(center,radius)?'This search area is outside NYC meter coverage.':
+    'No meter records within '+radius+' m of this map location. Check posted signs.';
   el('p',message,list);
   const retry=el('button',localCount?'Show restricted curbs':'Browse Bryant Park',list);
   retry.type='button';
@@ -434,7 +448,7 @@ const basemap=createBasemapLoader({
  report:message=>{mapStatus.textContent=message;}
 });
 function move(p,note){center=p;locationNote=note;if(ready)map.jumpTo({center:p,zoom:16});render();}
-function locate(auto=false){const id=++locRequest;if(!navigator.geolocation){locationNote='Location unavailable · Bryant Park preview';render();return;}if(!auto)userMoved=false;locationNote='Finding your location…';render();navigator.geolocation.getCurrentPosition(p=>{if(id!==locRequest)return;gps=[p.coords.longitude,p.coords.latitude];renderFocus();if(!userMoved)move(gps,'Near you');else render();},e=>{if(id!==locRequest)return;locationNote='Location unavailable · browsing map';render();if(!inventory)status.textContent=locationNote;},{timeout:12000,maximumAge:30000,enableHighAccuracy:true});}
+function locate(auto=false){const id=++locRequest;if(!navigator.geolocation){locationNote='Location unavailable · Bryant Park preview';render();return;}if(!auto)userMoved=false;locationNote='Finding your location…';render();navigator.geolocation.getCurrentPosition(p=>{if(id!==locRequest)return;gps=[p.coords.longitude,p.coords.latitude];renderFocus();if(!userMoved)move(gps,'Near you');else render();},e=>{if(id!==locRequest)return;locationNote='Location unavailable · browsing map';render();},{timeout:12000,maximumAge:30000,enableHighAccuracy:true});}
 function persistPreferences(){
  saveMapPreferences({radius:radiusControl.value,hideRestricted:hide.checked,theme:themeControl.value,linePatterns:patternControl.checked});
 }
