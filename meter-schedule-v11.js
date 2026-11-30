@@ -115,7 +115,9 @@ function evaluateCompiled(p,arrival,hours,passenger,commercial,limit,rate){
  const at=i=>{const d=new Date(+start+i*60000);if(dstDay(d))return 'unknown';const day=d.getUTCDay(),minute=d.getUTCHours()*60+d.getUTCMinutes();
  // Preserve explicit commercial restrictions even on no-payment holidays: posted exceptions are not in this dataset.
  if(active(commercial,day,minute))return 'restricted';
- if(type==='Commercial Only')return 'unknown';
+ if(type==='Commercial Only'){
+  return passenger.length||!absent(p.all_vehi_2)||!absent(p.all_vehicl)?'unknown':'commercialOff';
+ }
  if(day!==0&&!isMeterHoliday(d)&&active(passenger,day,minute))return 'paid';return 'inactive';};
  const current=at(0);
  // The state can change only at a schedule endpoint or at midnight.
@@ -163,6 +165,7 @@ function evaluateCompiled(p,arrival,hours,passenger,commercial,limit,rate){
  }
  if(uncertainLimit)return result('unknown','Passenger meter limit needs review',extra);
  if(exceedsLimit)return result('restricted','Planned stay exceeds posted meter limit',extra);
+ if(current==='commercialOff')return result('commercialOff','Check posted signs for passenger parking.',extra);
  const cost=!duration?null:paid===0?0:paid===duration&&!uncertainRate?currentRate?.charge(duration)??null:null;
  return result(current,current==='paid'?'Passenger meter active':'No meter payment scheduled',{...extra,cost,paidMinutes:hours?paid:null});
 }

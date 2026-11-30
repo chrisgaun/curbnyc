@@ -112,3 +112,9 @@ a { color: var(--link); }
 }
 .curb-card-header button { min-height: 44px; flex: none; }
 #results:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+:root { --curb-commercialOff: #87510c; }
+[data-state="commercialOff"] { color: var(--curb-commercialOff); }
+[data-line-patterns="true"] .legend [data-state="commercialOff"] .legend-stroke {
+  background: repeating-linear-gradient(to right,currentColor 0 9px,transparent 9px 13px);
+}

@@ -6,7 +6,7 @@ test('commercial hours',()=>assert.equal(evaluate(p,'2026-11-25T14:00').state,'r
 test('Sunday',()=>assert.equal(evaluate(p,'2026-11-29T14:00').state,'inactive'));
 test('transition into commercial period',()=>assert.equal(evaluate(p,'2026-11-25T06:30',1).state,'restricted'));
 test('full paid duration',()=>assert.equal(evaluate(p,'2026-11-25T19:00',2).cost,14.5));
-test('commercial only outside hours unknown',()=>assert.equal(evaluate({...p,vehicle_ty:'Commercial Only',all_vehi_1:''},'2026-11-25T22:00').state,'unknown'));
+
 test('holiday payment suspended',()=>assert.equal(evaluate(p,'2026-11-26T20:00').state,'inactive'));
 test('unknown schedule stays unknown',()=>assert.equal(evaluate({...p,all_vehi_1:'weird'},'2026-11-25T22:00').state,'unknown'));
 
@@ -64,4 +64,28 @@ test('a Saturday overnight stay extending into a DST transition requires review'
  const result=evaluate({...fixtures['301265'],all_vehi_1:'Saturday 8 PM-2 AM'},'2026-10-31T23:30',1);
  assert.equal(result.state,'unknown');
  assert.deepEqual(result.next,{at:'2026-11-01T00:00',state:'unknown'});
+});
+
+const east42={vehicle_ty:'Commercial Only',all_vehi_1:'N/A',all_vehi_2:'N/A',
+ all_vehicl:'N/A',commerci_1:'Monday-Saturday 7 PM-12 AM'};
+
+test('zone 106798 outside commercial meter hours never reports a passenger rate or free stay',()=>{
+ for(const at of ['2026-11-30T10:43','2026-11-29T19:00','2026-12-01T00:00']){
+  const result=evaluate(east42,at,1);
+  assert.equal(result.state,'commercialOff');
+  assert.equal(result.cost,null);
+  assert.equal(result.firstRate,null);
+ }
+ assert.deepEqual(evaluate(east42,'2026-11-30T10:43').next,{at:'2026-11-30T19:00',state:'restricted'});
+});
+
+test('zone 106798 flags commercial hours during an overlapping stay',()=>{
+ assert.equal(evaluate(east42,'2026-11-30T18:30',0.5).state,'commercialOff');
+ assert.equal(evaluate(east42,'2026-11-30T18:30',1).state,'restricted');
+ assert.equal(evaluate(east42,'2026-11-30T19:00').state,'restricted');
+});
+
+test('commercial-only records with ambiguous schedules still require review',()=>{
+ assert.equal(evaluate({...east42,commerci_1:'N/A'},'2026-11-30T10:43').state,'unknown');
+ assert.equal(evaluate({...east42,all_vehi_2:'$2.00 per Hour'},'2026-11-30T10:43').state,'unknown');
 });
