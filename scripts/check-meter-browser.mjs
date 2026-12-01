@@ -26,7 +26,7 @@ try{
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']
  });
  for(const scenario of [
-  {name:'Bryant Park packed snapshot',center:[-73.9832,40.7536],source:'packed'},
+  {name:'Bryant Park packed snapshot and keyboard navigation',center:[-73.9832,40.7536],source:'packed',keyboard:true},
   {name:'Williamsburg JSON snapshot',center:[-73.957,40.7148],source:'json'},
   {name:'Williamsburg city fallback, basemap unavailable',center:[-73.957,40.7148],source:'city',failBasemap:true},
   {name:'Bryant Park without WebGL 2',center:[-73.9832,40.7536],source:'packed',noWebGL:true},
@@ -37,7 +37,9 @@ try{
   const page=await browser.newPage({viewport:{width:360,height:740},serviceWorkers:'block'});
   const errors=[],offsets=[],snapshots=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.clock.setFixedTime(new Date('2026-11-30T15:43:00Z'));
+  const start=new Date('2026-11-30T15:43:00Z');
+  if(scenario.keyboard)await page.clock.install({time:start});
+  else await page.clock.setFixedTime(start);
   await page.addInitScript(({center:[longitude,latitude],noWebGL,emptyState})=>{
    Object.defineProperty(navigator.geolocation,'getCurrentPosition',{
     value:(success,error)=>{
@@ -153,6 +155,26 @@ try{
    const popup=page.locator('.maplibregl-popup-content');
    await popup.getByText('Full meter schedule').click();
    assert.match(await popup.locator('.meter-schedule').innerText(),/Between .* and /);
+   if(scenario.keyboard){
+    await page.getByRole('button',{name:'Nearby meters',exact:true}).press('Enter');
+    const list=page.locator('#results');
+    const id=await list.locator('article').first().getAttribute('data-curb-id');
+    const card=list.locator(`article[data-curb-id="${id}"]`);
+    const summary=card.locator('.meter-schedule > summary');
+    const mapButton=card.getByRole('button',{name:/Show on map/});
+    await summary.press('Enter');
+    assert.equal(await summary.evaluate(el=>el.parentNode.open),true);
+    await page.clock.fastForward(60_000);
+    assert.equal(await page.locator('#arrival').inputValue(),'2026-11-30T10:44');
+    assert.equal(await summary.evaluate(el=>el===document.activeElement&&el.parentNode.open),true);
+    await mapButton.press('Enter');
+    const selected=popup.getByRole('region');
+    assert.equal(await selected.evaluate(el=>el===document.activeElement),true);
+    assert.match(await selected.getAttribute('aria-label'),/ · /);
+    await selected.press('Escape');
+    assert.equal(await popup.count(),0);
+    assert.equal(await mapButton.evaluate(el=>el===document.activeElement),true);
+   }
    assert.deepEqual(snapshots,scenario.source==='packed'?['packed']:['packed','json']);
    const expectedOffsets=scenario.source==='city'
     ?Array.from({length:Math.floor(fixture.features.length/5000)+1},(_,index)=>index*5000):[];
