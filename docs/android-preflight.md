@@ -8,7 +8,7 @@ The GitHub repository still uses the `curbnyc` slug, and earlier releases used t
 
 1. CurbCommons is the selected display name. Complete distribution name clearance under #7. Choose the stable Android application ID and production origin before generating a build. The browser manifest ID and Android application ID serve different purposes.
 2. Use the existing web app in a Trusted Web Activity. Verify the Android association through `/.well-known/assetlinks.json` at the HTTPS origin root. The project path `/curbnyc/` on GitHub Pages does not itself give this repository control of the origin root. Match the Android application ID and Google Play App Signing certificate SHA-256. Do not commit signing secrets. [Chrome TWA quick start](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start)
-3. Generate and test a signed AAB only after the owner selects the production ID and signing setup. As checked November 26, 2026, Google lists API level 36 for new phone apps and updates. Confirm the requirement for the intended submission date. [Google Play target API](https://developer.android.com/google/play/requirements/target-sdk)
+3. Generate and test a signed AAB only after the owner selects the production ID and signing setup. As checked December 1, 2026, Google lists API level 36 for new phone apps and updates. Confirm the requirement for the intended submission date. [Google Play target API](https://developer.android.com/google/play/requirements/target-sdk)
 4. Use internal testing to check permission allowed and denied, recenter, slow network, install/update behavior, and performance on a real Android device. For applicable new personal accounts, Google documents a closed-test threshold of 12 opted-in testers for 14 continuous days before applying for production access. Confirm the selected account's requirements before scheduling the test. [Play Console testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465)
 
 The app needs a connection to load map and meter data. After the service worker activates on an online visit, a disconnected launch of the installed app shows a retry screen. It does not present cached meter rules. A browser that has never loaded the app sees its standard connection error. Test both the offline screen and recovery on target devices before describing this behavior in the listing.
@@ -17,7 +17,7 @@ The app needs a connection to load map and meter data. After the service worker 
 
 The app is independent of New York City, the NYC Department of Transportation, and Google. Attribute official data separately from CurbCommons guidance. The map covers meter schedules and points to official sources. It does not grant parking permission or show live vacancies.
 
-Audit the actual signed build before completing the privacy policy and Play Data Safety form. In the current web app, the browser may request foreground geolocation at startup or upon recentering. Map viewport queries go to NYC Open Data and can indirectly reveal the viewed location. The app also requests dependencies and data from GitHub, unpkg, and MapLibre's glyph host. If the address search draft ships, only explicitly submitted address text and a result cap go to NYC Planning GeoSearch, and the app will retain map display preferences locally. Check whether any distribution wrapper or hosting change adds data recipients. Do not promise that external providers discard requests.
+Audit the actual signed build before completing the privacy policy and Play Data Safety form. In the current web app, the browser may request foreground geolocation at startup or upon recentering. Map viewport queries go to NYC Open Data and can indirectly reveal the viewed location. The app also requests dependencies and data from GitHub, unpkg, and MapLibre's glyph host. Address search sends explicitly submitted address text and a result cap to NYC Planning GeoSearch. The app retains map display preferences locally. Check whether any distribution wrapper or hosting change adds data recipients. Do not promise that external providers discard requests.
 
 The AAB, production Digital Asset Links, signing, Play Console registration, store submission, and device tests remain open.
 
@@ -27,7 +27,34 @@ The AAB, production Digital Asset Links, signing, Play Console registration, sto
 node scripts/android-preflight.mjs https://chrisgaun.github.io/curbnyc/
 ```
 
-This command checks that the app and its install manifest are available, that the manifest identity is anchored to the selected app URL, and that the required icon declarations are present. It checks `/.well-known/assetlinks.json` at the site origin, so a file under the project path does not satisfy the check. Before distribution, run it against the chosen production URL with `--package` and `--fingerprint`, using the **Play App Signing** certificate fingerprint. A missing or mismatched association returns a nonzero exit status. The signed Android build still needs on-device verification. [Android App Links troubleshooting](https://developer.android.com/training/app-links/troubleshoot)
+This command checks that the app and its install manifest are available, that the manifest identity is anchored to the selected app URL, and that each required icon is served directly as a PNG with the declared dimensions. It checks `/.well-known/assetlinks.json` at the site origin, so a file under the project path does not satisfy the check. Before distribution, run it against the chosen production URL with `--package` and `--fingerprint`, using the **Play App Signing** certificate fingerprint. A missing or mismatched association returns a nonzero exit status. The signed Android build still needs on-device verification. [Android App Links troubleshooting](https://developer.android.com/training/app-links/troubleshoot)
+
+## First Google Play internal build
+
+The December 1 live preflight found the current manifest and all three required PNGs ready. Both the public GitHub Pages origin home and its root association endpoint returned 404. The app remains reachable at the project URL. [Origin association issue #27](https://github.com/chrisgaun/curbnyc/issues/27)
+
+| Decision | Proposed path |
+| --- | --- |
+| Production web origin | Keep `https://chrisgaun.github.io/curbnyc/` if the account owner approves publishing an origin-root user site at `chrisgaun.github.io`. The user site serves the association and the project site continues serving the app. A dedicated HTTPS host can serve both if the owner prefers a branded domain. [GitHub Pages site types](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) |
+| Android application ID | `io.github.chrisgaun.curbcommons` is proposed for owner approval. Record the final ID before the first upload. |
+| Play Console | Confirm app creation under the intended developer account and enroll in Play App Signing. Use its app signing certificate fingerprint for the website. Keep the upload key and passwords outside the repository. |
+
+Once those choices are confirmed:
+
+1. Initialize the Bubblewrap wrapper from the production web manifest using the approved Android ID. Pin the actual Bubblewrap version and Android target SDK. Generate the upload-signed AAB and record the version code, source commit, and checksum. [Chrome TWA quick start](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start) · [Bundle record #58](https://github.com/chrisgaun/curbnyc/issues/58)
+2. Use Play Console’s **App integrity** page to obtain the SHA-256 fingerprint of the **app signing key certificate**. If the console first requires an upload to finish enrollment, stage the AAB there before sending tester invitations. [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
+3. Generate the association with the approved inputs. If the origin already has statements, preserve them and add the generated statement. Publish the resulting JSON as a direct HTTPS response at `/.well-known/assetlinks.json`.
+
+   ```sh
+   node scripts/android-preflight.mjs "$CURBCOMMONS_SITE" \
+     --package "$CURBCOMMONS_PACKAGE_ID" --fingerprint "$CURBCOMMONS_PLAY_SHA256" \
+     --print-association > assetlinks.json
+
+   node scripts/android-preflight.mjs "$CURBCOMMONS_SITE" \
+     --package "$CURBCOMMONS_PACKAGE_ID" --fingerprint "$CURBCOMMONS_PLAY_SHA256"
+   ```
+
+4. Use the internal testing track and install the Play-distributed build on a physical phone. Verify that it opens without browser chrome and run the device checklist below. The separate field acceptance gate remains in [#56](https://github.com/chrisgaun/curbnyc/issues/56). [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 
 ## Meter-only Android beta
 
